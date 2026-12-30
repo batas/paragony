@@ -1,0 +1,8 @@
+#!/bin/sh
+# Capture mobile-app callback deep links handed off by Chromium.
+case "${1:-}" in
+    com.lidlplus.app://*|app://cma20.biedronka.pl*)
+        printf '%s\n' "$1" >> "${DATA_DIR:-/data}/callback-url"
+        ;;
+esac
+exit 0

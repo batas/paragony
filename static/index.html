@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paragony — sesje</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">P</div>
+      <div>
+        <h1>Paragony</h1>
+        <p>Sesje Lidl Plus i Moja Biedronka</p>
+      </div>
+    </div>
+    <form method="post" action="/logout">
+      <button class="btn ghost small" type="submit">Wyloguj panel</button>
+    </form>
+  </header>
+
+  <main class="wrap">
+    <div id="notice" class="notice hidden" role="status"></div>
+    <section id="providers" class="grid" aria-live="polite"></section>
+
+    <section id="login-panel" class="card login-panel hidden">
+      <div class="card-head">
+        <div>
+          <h2 id="login-title">Logowanie</h2>
+          <p id="login-status" class="muted"></p>
+        </div>
+        <button id="cancel-login" class="btn danger" type="button">Anuluj logowanie</button>
+      </div>
+      <p id="login-hint" class="hint"></p>
+      <div class="vnc-shell">
+        <iframe id="vnc-frame" title="Przeglądarka logowania" allow="clipboard-read; clipboard-write"></iframe>
+      </div>
+      <p class="muted small">To zdalna przeglądarka uruchomiona na serwerze. <a id="vnc-new" target="_blank" rel="noopener">Otwórz w nowej karcie</a></p>
+    </section>
+
+    <section class="card info">
+      <h2>Jak to działa</h2>
+      <p>Panel służy wyłącznie do logowania i utrzymywania sesji. Tokeny są odświeżane automatycznie w tle, a hasła i kody SMS nie są nigdzie zapisywane.</p>
+      <p>Przeglądarka logowania działa tylko podczas aktywnego logowania i jest dostępna wyłącznie po zalogowaniu do tego panelu.</p>
+      <p id="telegram-info" class="muted small"></p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>

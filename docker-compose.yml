@@ -1,0 +1,17 @@
+services:
+  paragony:
+    build: .
+    container_name: paragony
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Europe/Warsaw
+      APP_PASSWORD: ${APP_PASSWORD:?Ustaw APP_PASSWORD}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_CHAT_IDS: ${TELEGRAM_ALLOWED_CHAT_IDS:-}
+    shm_size: "1gb"

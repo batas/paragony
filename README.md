@@ -1,0 +1,77 @@
+# Paragony — sesje Lidl Plus i Moja Biedronka
+
+Lekki, prywatny serwis do **logowania i utrzymywania sesji** aplikacji Lidl Plus oraz Moja Biedronka. Nie jest to klon aplikacji ani sklep z paragonami — zbiera wyłącznie tokeny OAuth i odświeża je w tle. Pobieranie paragonów (JSON/PDF) można podpiąć pod zapisane sesje w kolejnym kroku.
+
+- logowanie przez prawdziwą przeglądarkę (Chromium + Xvfb + x11vnc + noVNC) w panelu WWW — przechodzi przez reCAPTCHA / Cloudflare i SMS,
+- tokeny w SQLite (`/data`), automatyczne odświeżanie i weryfikacja sesji,
+- panel WWW z hasłem (`APP_PASSWORD`) i krótkotrwałymi magic-linkami,
+- bot Telegram: `/status`, `/login lidl|biedronka`, `/sprawdz`, `/wyloguj`, `/anuluj` oraz powiadomienia o wygaśnięciu sesji,
+- brak zapisywania haseł i kodów SMS; zdalna przeglądarka żyje tylko podczas logowania.
+
+## Uruchomienie lokalne
+
+```bash
+cp .env.example .env   # ustaw APP_PASSWORD
+docker compose up -d --build
+```
+
+Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
+
+## Zmienne środowiskowe
+
+| Zmienna | Domyślnie | Opis |
+| --- | --- | --- |
+| `APP_PASSWORD` | — | hasło do panelu WWW (wymagane do logowania hasłem) |
+| `APP_SECRET` | losowany w `/data/secret.key` | klucz do podpisywania ciasteczek i magic-linków |
+| `PUBLIC_URL` | `https://paragony.mysabat.eu` | zewnętrzny adres panelu (do linków z Telegrama) |
+| `COOKIE_SECURE` | `auto` | `auto` wykrywa HTTPS po `X-Forwarded-Proto`; wymuś `1`/`0` jeśli trzeba |
+| `DATA_DIR` | `/data` | katalog na SQLite, klucz i profile tymczasowe |
+| `TELEGRAM_BOT_TOKEN` | — | token bota z @BotFather (opcjonalny) |
+| `TELEGRAM_ALLOWED_CHAT_IDS` | — | dozwolone chat ID, oddzielone przecinkami |
+| `LOGIN_TIMEOUT` | `300` | limit czasu logowania w przeglądarce (sekundy) |
+| `REFRESH_MARGIN_SECONDS` | `300` | próg odświeżania tokenu przed wygaśnięciem |
+| `REFRESH_INTERVAL_SECONDS` | `20` | częstotliwość sprawdzania tokenów |
+| `SESSION_TTL_DAYS` | `30` | ważność ciasteczka panelu / magic-linku |
+| `CHROME_BINARY` | `/usr/bin/chromium` | ścieżka do Chromium |
+| `NOVNC_DIR` | `/usr/share/novnc` | katalog plików noVNC |
+| `VNC_HOST` / `VNC_PORT` | `127.0.0.1` / `5900` | lokalny x11vnc (tylko localhost) |
+
+## Telegram
+
+1. Utwórz bota przez @BotFather i ustaw `TELEGRAM_BOT_TOKEN`.
+2. Napisz do bota `/id` — odpowie Twoim chat ID. Wpisz je do `TELEGRAM_ALLOWED_CHAT_IDS` (może być kilka po przecinku).
+3. Po restarcie komendy:
+
+```
+/status
+/login lidl
+/login biedronka
+/sprawdz lidl
+/wyloguj biedronka
+/anuluj
+```
+
+`/login` uruchamia zdalną przeglądarkę i wysyła prywatny link do panelu (ważny 15 minut). Bot powiadamia też, gdy sesja wygaśnie i wymaga ponownego logowania.
+
+## API (wymaga ciasteczka panelu)
+
+- `GET /api/status`
+- `POST /api/{lidl|biedronka}/login`
+- `POST /api/{lidl|biedronka}/check`
+- `POST /api/{lidl|biedronka}/logout`
+- `POST /api/login/cancel`
+- `GET /health`
+
+Tokeny nigdy nie są zwracane przez API. WebSocket `ws://.../ws/vnc` (proxy do x11vnc) wymaga zalogowania.
+
+## Bezpieczeństwo
+
+- Trzymaj `APP_PASSWORD`, `APP_SECRET` i token bota poza repozytorium.
+- Sekret panelu jest generowany raz i zapisywany w `/data/secret.key` (chmod 600); zmiana pliku unieważnia ciasteczka i magic-linki.
+- Kontener działa jako użytkownik `app` (uid 1000), x11vnc słucha tylko na `127.0.0.1`, a noVNC jest dostępne wyłącznie przez uwierzytelniony WebSocket.
+- Tokeny OAuth są równoważne z zalogowaniem do konta sklepu — chroń wolumen `/data`.
+- To niezoficjalne API. Zmiana aplikacji Lidl/Biedronka może wymagać aktualizacji endpointów lub wersji klienta.
+
+## Inspiracja / podziękowania
+
+Protokoły OAuth i endpointy opracowane m.in. na podstawie projektów open source: [lidl-plus](https://github.com/Andre0512/lidl-plus) (MIT), [home-assistant-mojabiedronka](https://github.com/Przemko92/home-assistant-mojabiedronka) (MIT) oraz [biedronka-client](https://github.com/Rei-x/biedronka-client) (MIT). Kod w tym repozytorium został napisany od nowa.

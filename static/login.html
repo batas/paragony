@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Logowanie — Paragony</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-body">
+  <main class="card login-card">
+    <div class="brand">
+      <div class="logo">P</div>
+      <div>
+        <h1>Paragony</h1>
+        <p>Sesje Lidl Plus i Moja Biedronka</p>
+      </div>
+    </div>
+    <div id="login-error" class="login-error hidden" role="alert"></div>
+    <form method="post" action="/login" class="field">
+      <label for="password">Hasło do panelu</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+      <button class="btn primary" type="submit">Zaloguj się</button>
+    </form>
+    <p class="small">Dostęp tylko dla administratora. Hasło ustawia zmienna <code>APP_PASSWORD</code>.</p>
+  </main>
+  <script>
+    (function () {
+      var error = new URLSearchParams(window.location.search).get("error");
+      var box = document.getElementById("login-error");
+      if (!error) return;
+      box.textContent = error === "2"
+        ? "Logowanie jest wyłączone: na serwerze nie ustawiono APP_PASSWORD."
+        : "Nieprawidłowe hasło. Spróbuj ponownie.";
+      box.classList.remove("hidden");
+    })();
+  </script>
+</body>
+</html>
