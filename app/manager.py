@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import socket
+import subprocess
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
@@ -273,19 +275,27 @@ class SessionManager:
             captured["url"] = url
             logger.info("Login %s: captured authorization code (%s)", provider.key, source)
 
+        browser_proc: subprocess.Popen | None = None
+        browser = None
         try:
             from playwright.async_api import async_playwright
 
+            def free_local_port() -> int:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.bind(("127.0.0.1", 0))
+                    return int(sock.getsockname()[1])
+
             async with async_playwright() as playwright:
-                context = await playwright.chromium.launch_persistent_context(
-                    user_data_dir=profile_dir,
-                    executable_path=settings.chrome_binary,
-                    headless=False,
-                    viewport=None,
-                    locale="pl-PL",
-                    timezone_id="Europe/Warsaw",
-                    args=[
-                        "--disable-blink-features=AutomationControlled",
+                # Launch Chromium directly instead of through Playwright's
+                # launcher: Playwright's launch flags make Cloudflare Turnstile
+                # fail on Biedronka with error 600010. A direct headful launch
+                # with an explicit debugging port passes Turnstile normally.
+                port = free_local_port()
+                browser_proc = subprocess.Popen(
+                    [
+                        settings.chrome_binary,
+                        "--no-sandbox",
+                        f"--user-data-dir={profile_dir}",
                         "--no-first-run",
                         "--no-default-browser-check",
                         "--disable-features=ExternalProtocolDialog",
@@ -293,8 +303,30 @@ class SessionManager:
                         "--window-position=0,0",
                         "--window-size=1280,900",
                         "--start-maximized",
+                        f"--remote-debugging-port={port}",
+                        "--remote-allow-origins=*",
+                        "--lang=pl-PL",
+                        "--accept-lang=pl-PL,pl",
+                        "about:blank",
                     ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                 )
+                last_error: Exception | None = None
+                for _ in range(80):
+                    if browser_proc.poll() is not None:
+                        raise RuntimeError(f"Chromium zakończył się z kodem {browser_proc.returncode}.")
+                    try:
+                        browser = await playwright.chromium.connect_over_cdp(
+                            f"http://127.0.0.1:{port}", timeout=5000
+                        )
+                        break
+                    except Exception as exc:
+                        last_error = exc
+                        await asyncio.sleep(0.25)
+                if browser is None:
+                    raise RuntimeError(f"Nie udało się połączyć z przeglądarką: {last_error}")
+                context = browser.contexts[0] if browser.contexts else await browser.new_context()
                 try:
                     page = context.pages[0] if context.pages else await context.new_page()
 
@@ -400,9 +432,19 @@ class SessionManager:
                         await asyncio.gather(monitor_task, return_exceptions=True)
                 finally:
                     try:
-                        await context.close()
+                        if browser is not None:
+                            await browser.close()
                     except Exception as exc:
                         logger.debug("Login %s: browser close warning: %s", provider.key, exc)
+                    if browser_proc is not None and browser_proc.poll() is None:
+                        try:
+                            browser_proc.terminate()
+                            browser_proc.wait(timeout=5)
+                        except Exception:
+                            try:
+                                browser_proc.kill()
+                            except Exception:
+                                pass
 
             if cancel_event.is_set() and not captured["code"]:
                 self._finish_login("cancelled", "Logowanie anulowane.")
@@ -461,6 +503,15 @@ class SessionManager:
             self._finish_login("failed", f"Nie udało się uruchomić lub obsłużyć przeglądarki: {exc}")
             await self._notify(f"❌ Logowanie do {provider.title} nie powiodło się: {exc}")
         finally:
+            if browser_proc is not None and browser_proc.poll() is None:
+                try:
+                    browser_proc.terminate()
+                    browser_proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        browser_proc.kill()
+                    except Exception:
+                        pass
             shutil.rmtree(profile_dir, ignore_errors=True)
             try:
                 callback_file.unlink()

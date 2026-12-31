@@ -390,22 +390,52 @@ async def _find_biedronka_code_input(page) -> bool:
         return False
 
 
-async def _biedronka_captcha_visible(page) -> bool:
+async def _biedronka_turnstile_state(page) -> dict:
     try:
-        return bool(
-            await page.evaluate(
-                """() => {
-                    for (const el of document.querySelectorAll('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"]')) {
-                        const r = el.getBoundingClientRect();
-                        if (r.width > 40 && r.height > 30) return true;
-                    }
-                    const text = (document.body.innerText || '').toLowerCase();
-                    return text.includes('potwierdź, że jesteś człowiekiem') || text.includes('verify you are human');
-                }"""
-            )
+        return await page.evaluate(
+            """() => {
+                const button = document.getElementById('kc-login');
+                const response = document.querySelector('[name="cf-turnstile-response"]');
+                const error = document.getElementById('cf-turnstile-fetch-error');
+                let errorVisible = false;
+                if (error) {
+                    const r = error.getBoundingClientRect();
+                    const s = getComputedStyle(error);
+                    errorVisible = r.width > 0 && r.height > 0 && s.display !== 'none' &&
+                        s.visibility !== 'hidden' && (error.innerText || '').trim().length > 0;
+                }
+                return {
+                    ready: Boolean(button) && !button.disabled,
+                    token: Boolean(response && response.value),
+                    error: errorVisible,
+                };
+            }"""
         )
     except Exception:
-        return False
+        return {"ready": False, "token": False, "error": False}
+
+
+async def _wait_biedronka_ready(
+    page,
+    *,
+    is_done: Callable[[], bool],
+    is_cancelled: Callable[[], bool],
+    deadline: float,
+    timeout: float = 25.0,
+) -> str:
+    timeout_at = min(deadline, asyncio.get_running_loop().time() + timeout)
+    while asyncio.get_running_loop().time() < timeout_at:
+        if is_done():
+            return "done"
+        if is_cancelled():
+            raise LoginCancelled()
+        state = await _biedronka_turnstile_state(page)
+        if state.get("token") and state.get("ready"):
+            return "ready"
+        if state.get("error"):
+            return "error"
+        await asyncio.sleep(0.25)
+    return "timeout"
 
 
 async def _wait_biedronka(
@@ -423,8 +453,6 @@ async def _wait_biedronka(
             return "done"
         if is_cancelled():
             raise LoginCancelled()
-        if await _biedronka_captcha_visible(page):
-            return "captcha"
         if expect_phone:
             if await _find_biedronka_code_input(page):
                 return "code"
@@ -437,6 +465,8 @@ async def _wait_biedronka(
                 return "phone"
             if await _visible(page, B_ERROR):
                 return "error"
+        if (await _biedronka_turnstile_state(page)).get("error"):
+            return "captcha"
         await asyncio.sleep(0.25)
     return "timeout"
 
@@ -473,6 +503,24 @@ async def biedronka_flow(
             continue
         if not await _fill(page, B_PHONE, phone):
             raise NeedManual("Nie udało się znaleźć pola telefonu na stronie Biedronki.")
+        ready = await _wait_biedronka_ready(
+            page,
+            is_done=is_done,
+            is_cancelled=is_cancelled,
+            deadline=deadline,
+        )
+        if ready == "done":
+            return
+        if ready == "error":
+            raise NeedManual(
+                "Weryfikacja Cloudflare w Biedronce nie przeszła automatycznie — "
+                "dokończ logowanie w oknie przeglądarki."
+            )
+        if ready != "ready":
+            raise NeedManual(
+                "Weryfikacja Cloudflare w Biedronce trwa zbyt długo — "
+                "dokończ logowanie w oknie przeglądarki."
+            )
         if not await _click(page, "#kc-login"):
             await page.keyboard.press("Enter")
         await _settle(page)
