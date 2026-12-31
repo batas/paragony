@@ -15,10 +15,11 @@ logger = logging.getLogger(__name__)
 
 HELP_TEXT = (
     "Dostępne komendy:\n"
-    "/status — stan sesji Lidl i Biedronka\n"
-    "/login lidl — zaloguj Lidl Plus (link do panelu z przeglądarką)\n"
+    "/status — stan sesji i paragonów\n"
+    "/login lidl — zaloguj Lidl Plus (link do panelu)\n"
     "/login biedronka — zaloguj Moją Biedronkę\n"
     "/sprawdz lidl|biedronka — zweryfikuj sesję\n"
+    "/paragony [lidl|biedronka] — pobierz nowe paragony teraz\n"
     "/wyloguj lidl|biedronka — usuń lokalną sesję\n"
     "/anuluj — przerwij trwające logowanie"
 )
@@ -34,9 +35,10 @@ def _provider_arg(value: str) -> str | None:
 
 
 class TelegramBot:
-    def __init__(self, settings: Settings, manager: SessionManager) -> None:
+    def __init__(self, settings: Settings, manager: SessionManager, receipts=None) -> None:
         self.settings = settings
         self.manager = manager
+        self.receipts = receipts
         self.allowed = set(settings.telegram_allowed_chat_ids)
         self._client: httpx.AsyncClient | None = None
         self._task: asyncio.Task | None = None
@@ -157,7 +159,43 @@ class TelegramBot:
             await self._send(chat_id, f"Twój chat ID: {chat_id}")
             return
         if command == "/status":
-            await self._send(chat_id, self.manager.status_text())
+            text_out = self.manager.status_text()
+            if self.receipts is not None:
+                text_out += "\n\n" + self.receipts.status_text()
+            await self._send(chat_id, text_out)
+            return
+        if command in {"/paragony", "/pobierz", "/receipts"}:
+            if self.receipts is None:
+                await self._send(chat_id, "Moduł paragonów nie jest dostępny.")
+                return
+            if args:
+                provider_key = _provider_arg(args[0])
+                if not provider_key:
+                    await self._send(chat_id, "Nieznany sklep. Użyj: /paragony lidl albo /paragony biedronka.")
+                    return
+                result = await self.receipts.sync_provider(provider_key, trigger="telegram")
+                results = {provider_key: result}
+            else:
+                sync = await self.receipts.sync_all(trigger="telegram")
+                results = sync.get("results") or {}
+            lines = ["🔄 Synchronizacja paragonów:"]
+            for key, item in results.items():
+                title = item.get("title") or key
+                if item.get("ok"):
+                    line = f"• {title}: +{item.get('new', 0)} nowych"
+                    delivery = item.get("delivery") or {}
+                    if delivery.get("enabled"):
+                        line += f", do n8n: {delivery.get('delivered', 0)}"
+                        if delivery.get("failed"):
+                            line += f", błędy: {delivery.get('failed')}"
+                        if delivery.get("pending"):
+                            line += f", oczekuje: {delivery.get('pending')}"
+                    lines.append(line)
+                    if item.get("warning"):
+                        lines.append(f"  uwaga: {item['warning']}")
+                else:
+                    lines.append(f"• {title}: błąd — {item.get('error', 'nieznany')}")
+            await self._send(chat_id, "\n".join(lines))
             return
         if command == "/login":
             if not args:

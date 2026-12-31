@@ -5,6 +5,8 @@ Lekki, prywatny serwis do **logowania i utrzymywania sesji** aplikacji Lidl Plus
 - logowanie przez formularz w panelu WWW (e-mail/telefon, hasło, kod SMS) — backend wypełnia prawdziwą stronę w Chromium,
 - awaryjny podgląd przeglądarki przez noVNC, gdy sklep pokaże captchę lub dodatkowy krok,
 - tokeny w SQLite (`/data`), automatyczne odświeżanie i weryfikacja sesji,
+- paragony pobierane automatycznie kilka razy dziennie i na żądanie, z lokalnym SQLite (status wysyłki do n8n),
+- webhook do n8n dla nowych paragonów (`N8N_WEBHOOK_URL`),
 - panel WWW chroniony przez Authentik (tryb produkcyjny),
 - bot Telegram: `/status`, `/login lidl|biedronka`, `/sprawdz`, `/wyloguj`, `/anuluj` oraz powiadomienia o wygaśnięciu sesji,
 - brak zapisywania haseł i kodów SMS; zdalna przeglądarka żyje tylko podczas logowania.
@@ -30,6 +32,12 @@ Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
 | `DATA_DIR` | `/data` | katalog na SQLite, klucz i profile tymczasowe |
 | `TELEGRAM_BOT_TOKEN` | — | token bota z @BotFather (opcjonalny) |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | — | dozwolone chat ID, oddzielone przecinkami |
+| `RECEIPT_SYNC_ENABLED` | `1` | automatyczne pobieranie paragonów |
+| `RECEIPT_SYNC_INTERVAL_HOURS` | `4` | co ile godzin synchronizować paragony |
+| `RECEIPT_BACKFILL_LIMIT` | `24` | ile najnowszych paragonów pobrać przy pierwszej synchronizacji |
+| `RECEIPT_MAX_PER_SYNC` | `50` | maksymalnie nowych paragonów na jedną synchronizację |
+| `N8N_WEBHOOK_URL` | — | webhook n8n, na który wysyłane są nowe paragony (JSON) |
+| `N8N_WEBHOOK_SECRET` | — | opcjonalny nagłówek `X-Paragony-Secret` |
 | `LOGIN_TIMEOUT` | `300` | limit czasu logowania w przeglądarce (sekundy) |
 | `REFRESH_MARGIN_SECONDS` | `300` | próg odświeżania tokenu przed wygaśnięciem |
 | `REFRESH_INTERVAL_SECONDS` | `20` | częstotliwość sprawdzania tokenów |
@@ -48,6 +56,8 @@ Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
 /status
 /login lidl
 /login biedronka
+/paragony
+/paragony lidl
 /sprawdz lidl
 /wyloguj biedronka
 /anuluj
@@ -59,7 +69,12 @@ Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
 
 - `GET /api/status`
 - `POST /api/{lidl|biedronka}/login`
+- `POST /api/{lidl|biedronka}/login/input`
 - `POST /api/{lidl|biedronka}/check`
+- `POST /api/{lidl|biedronka}/receipts/sync`
+- `POST /api/receipts/sync`
+- `GET /api/receipts?provider=&limit=&offset=`
+- `GET /api/receipts/{provider}/{id}`
 - `POST /api/{lidl|biedronka}/logout`
 - `POST /api/login/cancel`
 - `GET /health`

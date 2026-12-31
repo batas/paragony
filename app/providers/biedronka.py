@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -170,7 +170,11 @@ class BiedronkaProvider(Provider):
         return updated
 
     async def _api_get(
-        self, path: str, tokens: dict, http: httpx.AsyncClient
+        self,
+        path: str,
+        tokens: dict,
+        http: httpx.AsyncClient,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[Any, dict]:
         updated = dict(tokens)
         app_version = str(updated.get("app_version") or DEFAULT_APP_VERSION)
@@ -182,6 +186,8 @@ class BiedronkaProvider(Provider):
                 "Accept-Language": "pl-PL",
                 "Accept": "application/json",
             }
+            if extra_headers:
+                headers.update(extra_headers)
             try:
                 response = await http.get(url, headers=headers)
             except httpx.HTTPError as exc:
@@ -230,3 +236,30 @@ class BiedronkaProvider(Provider):
     async def validate(self, tokens: dict, http: httpx.AsyncClient) -> tuple[dict, dict]:
         payload, updated = await self._api_get("users/me/?refresh=false", tokens, http)
         return self._profile(payload, updated), updated
+
+    async def list_transactions(self, tokens: dict, http: httpx.AsyncClient, page: int = 1) -> tuple[dict, dict]:
+        payload, updated = await self._api_get(f"transactions/?page={int(page)}", tokens, http)
+        if not isinstance(payload, dict):
+            raise ProviderError("Nieprawidłowa lista transakcji Biedronki.")
+        return payload, updated
+
+    async def transaction_details(
+        self, tokens: dict, http: httpx.AsyncClient, transaction_id: str
+    ) -> tuple[Any, dict]:
+        return await self._api_get(
+            f"transactions/{quote(str(transaction_id), safe='')}/", tokens, http
+        )
+
+    async def e_receipt(
+        self,
+        tokens: dict,
+        http: httpx.AsyncClient,
+        transaction_id: str,
+        output_format: str = "json",
+    ) -> tuple[Any, dict]:
+        return await self._api_get(
+            f"transactions/{quote(str(transaction_id), safe='')}/e-receipt/",
+            tokens,
+            http,
+            extra_headers={"output-format": output_format},
+        )

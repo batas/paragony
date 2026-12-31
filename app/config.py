@@ -45,6 +45,26 @@ class Settings:
     refresh_interval_seconds: int = field(
         default_factory=lambda: int(os.getenv("REFRESH_INTERVAL_SECONDS", "20"))
     )
+    receipt_sync_enabled: bool = field(
+        default_factory=lambda: os.getenv("RECEIPT_SYNC_ENABLED", "1").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    receipt_sync_interval_hours: float = field(
+        default_factory=lambda: float(os.getenv("RECEIPT_SYNC_INTERVAL_HOURS", "4"))
+    )
+    receipt_backfill_limit: int = field(
+        default_factory=lambda: int(os.getenv("RECEIPT_BACKFILL_LIMIT", "24"))
+    )
+    receipt_max_per_sync: int = field(
+        default_factory=lambda: int(os.getenv("RECEIPT_MAX_PER_SYNC", "50"))
+    )
+    receipt_sync_startup_delay: int = field(
+        default_factory=lambda: int(os.getenv("RECEIPT_SYNC_STARTUP_DELAY", "15"))
+    )
+    n8n_webhook_url: str = field(default_factory=lambda: os.getenv("N8N_WEBHOOK_URL", "").strip())
+    n8n_webhook_secret: str = field(
+        default_factory=lambda: os.getenv("N8N_WEBHOOK_SECRET", "").strip()
+    )
     country: str = field(default_factory=lambda: os.getenv("COUNTRY", "PL").upper())
     secret_key: str = ""
 

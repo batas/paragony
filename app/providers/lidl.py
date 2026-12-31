@@ -6,7 +6,7 @@ import base64
 import secrets
 import time
 import uuid
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -208,3 +208,50 @@ class LidlProvider(Provider):
             "checked_at": time.time(),
         }
         return profile, tokens
+
+    async def list_receipts(
+        self, tokens: dict, http: httpx.AsyncClient, page: int = 1
+    ) -> dict:
+        url = f"{TICKETS_BASE}/api/v2/{self.country}/tickets"
+        headers = self._api_headers(tokens)
+        try:
+            response = await http.get(
+                url,
+                params={"onlyFavorite": "false", "pageNumber": str(page)},
+                headers=headers,
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError("Brak połączenia z API Lidl.") from exc
+        if response.status_code in (401, 403):
+            raise AuthError("API Lidl odrzuciło token.")
+        if response.status_code >= 400:
+            raise ProviderError(f"API Lidl zwróciło HTTP {response.status_code}.")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError("Nieprawidłowa odpowiedź API Lidl.") from exc
+        if not isinstance(payload, dict):
+            raise ProviderError("Nieprawidłowa lista paragonów Lidl.")
+        return payload
+
+    async def receipt_details(
+        self, tokens: dict, http: httpx.AsyncClient, ticket_id: str
+    ) -> dict:
+        url = f"{TICKETS_BASE}/api/v3/{self.country}/tickets/{quote(str(ticket_id), safe='')}"
+        headers = self._api_headers(tokens)
+        headers["Accept-Language"] = self.country.lower()
+        try:
+            response = await http.get(url, headers=headers)
+        except httpx.HTTPError as exc:
+            raise ProviderError("Brak połączenia z API Lidl.") from exc
+        if response.status_code in (401, 403):
+            raise AuthError("API Lidl odrzuciło token.")
+        if response.status_code >= 400:
+            raise ProviderError(f"API Lidl zwróciło HTTP {response.status_code} dla paragonu {ticket_id}.")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError("Nieprawidłowa odpowiedź szczegółów paragonu Lidl.") from exc
+        if not isinstance(payload, dict):
+            raise ProviderError("Nieprawidłowe szczegóły paragonu Lidl.")
+        return payload

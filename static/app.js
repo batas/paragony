@@ -110,6 +110,18 @@
         : "";
     const markClass = item.key === "lidl" ? "lidl" : "biedronka";
     const markText = item.key === "lidl" ? "L" : "B";
+    const receipt =
+      state.data && state.data.receipts && state.data.receipts.providers
+        ? state.data.receipts.providers[item.key]
+        : null;
+    const receiptCount = receipt ? receipt.count : 0;
+    const receiptPending = receipt ? receipt.pending_delivery : 0;
+    const receiptSummary =
+      String(receiptCount) + " szt." + (receiptPending ? " · " + receiptPending + " do n8n" : "");
+    const receiptError =
+      receipt && receipt.last_error
+        ? '<p class="provider-error">Paragony: ' + escapeHtml(receipt.last_error) + "</p>"
+        : "";
     return (
       '<article class="card provider-card" data-provider-card="' + escapeHtml(item.key) + '">' +
       '<div class="provider-head">' +
@@ -123,13 +135,22 @@
       "<div><dt>Token</dt><dd>" +
       escapeHtml(item.connected ? formatExpires(item.expires_in) : "—") +
       "</dd></div>" +
+      "<div><dt>Paragony</dt><dd>" + escapeHtml(receiptSummary) + "</dd></div>" +
+      "<div><dt>Sync paragonów</dt><dd>" +
+      escapeHtml(formatTime(receipt ? receipt.last_success_at : null)) +
+      "</dd></div>" +
       "<div><dt>Ostatnie odświeżenie</dt><dd>" + escapeHtml(formatTime(item.last_refresh_at)) + "</dd></div>" +
       "<div><dt>Ostatnia zmiana</dt><dd>" + escapeHtml(formatTime(item.updated_at)) + "</dd></div>" +
       "</dl>" +
       error +
+      receiptError +
       '<div class="actions">' +
       '<button class="btn primary" type="button" data-action="login" data-provider="' + escapeHtml(item.key) + '"' +
       (disabled ? " disabled" : "") + ">" + escapeHtml(loginLabel) + "</button>" +
+      '<button class="btn" type="button" data-action="sync" data-provider="' + escapeHtml(item.key) + '"' +
+      (disabled || !item.connected ? " disabled" : "") + ">" +
+      (state.busy === "sync:" + item.key ? "Pobieram…" : "Pobierz paragony") +
+      "</button>" +
       '<button class="btn" type="button" data-action="check" data-provider="' + escapeHtml(item.key) + '"' +
       (disabled || !hasSession ? " disabled" : "") + ">" +
       (state.busy === "check:" + item.key ? "Sprawdzam…" : "Sprawdź sesję") +
@@ -256,7 +277,7 @@
     const info = document.getElementById("telegram-info");
     if (state.data && state.data.telegram) {
       info.textContent =
-        "Telegram aktywny: /status, /login lidl, /login biedronka, /sprawdz, /wyloguj, /anuluj.";
+        "Telegram aktywny: /status, /login lidl, /login biedronka, /paragony, /sprawdz, /wyloguj, /anuluj.";
     } else {
       info.textContent = "Telegram nie jest skonfigurowany (brak TELEGRAM_BOT_TOKEN).";
     }
@@ -355,6 +376,20 @@
           showToast(result.data.message || "Sesja aktywna.", "success");
         } else {
           showToast((result.data && result.data.error) || "Sesja nieaktywna.", "error");
+        }
+      } else if (action === "sync") {
+        const result = await api("/api/" + encodeURIComponent(provider) + "/receipts/sync");
+        if (result.data && result.data.ok) {
+          let message = "Pobrano " + (result.data.new || 0) + " nowych paragonów.";
+          const delivery = result.data.delivery || {};
+          if (delivery.enabled) {
+            message += " Do n8n: " + (delivery.delivered || 0) + ".";
+            if (delivery.failed) message += " Błędy: " + delivery.failed + ".";
+          }
+          if (result.data.warning) message += " " + result.data.warning;
+          showToast(message, result.data.warning ? "error" : "success");
+        } else {
+          showToast((result.data && result.data.error) || "Nie udało się pobrać paragonów.", "error");
         }
       } else if (action === "logout") {
         const result = await api("/api/" + encodeURIComponent(provider) + "/logout");

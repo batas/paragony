@@ -17,6 +17,7 @@ from .config import Settings
 from .manager import LoginBusy, LoginInputError, SessionManager
 from .providers.biedronka import BiedronkaProvider
 from .providers.lidl import LidlProvider
+from .receipts import ReceiptService
 from .store import Store
 from .telegram import TelegramBot
 
@@ -45,11 +46,13 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
         store,
         [LidlProvider(settings.country), BiedronkaProvider()],
     )
-    bot = TelegramBot(settings, manager)
+    receipts = ReceiptService(settings, store, manager)
+    bot = TelegramBot(settings, manager, receipts)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await manager.start()
+        await receipts.start()
         await bot.start()
         logger.info(
             "Paragony started (data_dir=%s, telegram=%s, public_url=%s)",
@@ -61,12 +64,14 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
             yield
         finally:
             await bot.stop()
+            await receipts.stop()
             await manager.stop()
 
     app = FastAPI(title="Paragony — sesje", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.settings = settings
     app.state.store = store
     app.state.manager = manager
+    app.state.receipts = receipts
     app.state.bot = bot
 
     def is_authed(request: Request) -> bool:
@@ -157,7 +162,9 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
 
     @app.get("/api/status")
     async def api_status() -> dict:
-        return manager.status()
+        data = manager.status()
+        data["receipts"] = receipts.status()
+        return data
 
     @app.get("/api/magic-link")
     async def api_magic_link() -> dict:
@@ -195,6 +202,52 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
     async def api_login_cancel() -> dict:
         cancelled = manager.cancel_login()
         return {"ok": True, "cancelled": cancelled, "status": manager.status()}
+
+    @app.post("/api/{provider}/receipts/sync")
+    async def api_receipts_sync(provider: str) -> dict:
+        key = provider_or_404(provider)
+        result = await receipts.sync_provider(key, trigger="manual")
+        return {**result, "status": receipts.status()}
+
+    @app.post("/api/receipts/sync")
+    async def api_receipts_sync_all() -> dict:
+        result = await receipts.sync_all(trigger="manual")
+        return {**result, "status": receipts.status()}
+
+    @app.get("/api/receipts")
+    async def api_receipts(provider: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+        if provider is not None:
+            provider_or_404(provider)
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        rows = store.list_receipts(provider=provider, limit=limit, offset=offset)
+        return {
+            "ok": True,
+            "total": store.count_receipts(provider),
+            "receipts": [
+                {
+                    **row.payload,
+                    "delivery": {
+                        "delivered_at": row.delivered_at,
+                        "attempts": row.delivery_attempts,
+                        "error": row.delivery_error,
+                    },
+                }
+                for row in rows
+            ],
+        }
+
+    @app.get("/api/receipts/{provider}/{receipt_id}")
+    async def api_receipt_detail(provider: str, receipt_id: str) -> dict:
+        key = provider_or_404(provider)
+        row = store.get_receipt(key, receipt_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono paragonu.")
+        return {"ok": True, "receipt": row.payload, "raw": row.raw, "delivery": {
+            "delivered_at": row.delivered_at,
+            "attempts": row.delivery_attempts,
+            "error": row.delivery_error,
+        }}
 
     @app.post("/api/{provider}/check")
     async def api_check(provider: str) -> dict:

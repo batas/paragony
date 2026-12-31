@@ -520,6 +520,64 @@ class SessionManager:
             if not login_succeeded and self.login and self.login.get("status") == "running":
                 self._finish_login("failed", "Logowanie zakończone niepowodzeniem.")
 
+    # ------------------------------------------------------- provider API calls
+
+    async def _mark_needs_login(self, provider: Provider, session: Session, message: str) -> None:
+        previous = session.status
+        session.status = "needs_login"
+        session.last_error = message
+        session.updated_at = time.time()
+        self.store.upsert(session)
+        if previous != "needs_login":
+            await self._notify(
+                f"🔒 Sesja {provider.title} wygasła. Użyj /login {provider.key}, aby zalogować się ponownie."
+            )
+
+    async def call_provider_api(self, key: str, operation):
+        """Run an authenticated provider request with refresh/retry on 401."""
+        provider = self.providers[self.provider_key(key)]
+        async with self._locks[key]:
+            session = self.store.get(key)
+            if session is None or not session.tokens:
+                raise AuthError("Brak zapisanej sesji.")
+            if session.status == "needs_login":
+                raise AuthError("Sesja wymaga ponownego logowania.")
+            assert self.http is not None
+            tokens = dict(session.tokens)
+
+            async def refresh_and_save() -> None:
+                nonlocal tokens
+                tokens = await provider.refresh(dict(tokens), self.http)
+                now = time.time()
+                session.tokens = tokens
+                session.status = "connected"
+                session.last_error = None
+                session.last_refresh_at = now
+                session.updated_at = now
+                self.store.upsert(session)
+
+            if provider.is_expiring(tokens, 60):
+                try:
+                    await refresh_and_save()
+                except AuthError as exc:
+                    await self._mark_needs_login(provider, session, str(exc))
+                    raise
+                except ProviderError:
+                    raise
+            try:
+                return await operation(provider, tokens, self.http)
+            except AuthError:
+                try:
+                    await refresh_and_save()
+                except AuthError as exc:
+                    await self._mark_needs_login(provider, session, str(exc))
+                    raise
+                try:
+                    return await operation(provider, tokens, self.http)
+                except AuthError as exc:
+                    await self._mark_needs_login(provider, session, str(exc))
+                    raise
+
     # ---------------------------------------------------------------- refresh
 
     async def _notify(self, text: str) -> None:
