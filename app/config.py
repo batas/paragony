@@ -15,6 +15,10 @@ _LOGGER = logging.getLogger(__name__)
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", "./data")))
     app_password: str = field(default_factory=lambda: os.getenv("APP_PASSWORD", ""))
+    authentik_only: bool = field(
+        default_factory=lambda: os.getenv("AUTHENTIK_ONLY", "0").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
     cookie_secure: bool = field(
         default_factory=lambda: os.getenv("COOKIE_SECURE", "auto").strip().lower()
     )
@@ -53,7 +57,7 @@ class Settings:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.app_secret_path = self.data_dir / "secret.key"
         self.secret_key = self._load_or_create_secret()
-        if not self.app_password:
+        if not self.app_password and not self.authentik_only:
             _LOGGER.warning(
                 "APP_PASSWORD is not set; web and Telegram login will be rejected until it is configured"
             )

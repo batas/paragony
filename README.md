@@ -4,7 +4,7 @@ Lekki, prywatny serwis do **logowania i utrzymywania sesji** aplikacji Lidl Plus
 
 - logowanie przez prawdziwą przeglądarkę (Chromium + Xvfb + x11vnc + noVNC) w panelu WWW — przechodzi przez reCAPTCHA / Cloudflare i SMS,
 - tokeny w SQLite (`/data`), automatyczne odświeżanie i weryfikacja sesji,
-- panel WWW z hasłem (`APP_PASSWORD`) i krótkotrwałymi magic-linkami,
+- panel WWW chroniony przez Authentik (tryb produkcyjny),
 - bot Telegram: `/status`, `/login lidl|biedronka`, `/sprawdz`, `/wyloguj`, `/anuluj` oraz powiadomienia o wygaśnięciu sesji,
 - brak zapisywania haseł i kodów SMS; zdalna przeglądarka żyje tylko podczas logowania.
 
@@ -21,7 +21,8 @@ Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
 
 | Zmienna | Domyślnie | Opis |
 | --- | --- | --- |
-| `APP_PASSWORD` | — | hasło do panelu WWW (wymagane do logowania hasłem) |
+| `APP_PASSWORD` | — | tylko tryb lokalny; produkcyjnie panel korzysta z Authentik |
+| `AUTHENTIK_ONLY` | `0` | gdy `1`, dostęp wymaga nagłówka `X-Authentik-Username` z forward_auth |
 | `APP_SECRET` | losowany w `/data/secret.key` | klucz do podpisywania ciasteczek i magic-linków |
 | `PUBLIC_URL` | `https://paragony.mysabat.eu` | zewnętrzny adres panelu (do linków z Telegrama) |
 | `COOKIE_SECURE` | `auto` | `auto` wykrywa HTTPS po `X-Forwarded-Proto`; wymuś `1`/`0` jeśli trzeba |

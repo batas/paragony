@@ -34,6 +34,7 @@ RUN chmod +x /app/docker-entrypoint.sh /usr/local/bin/xdg-open \
     && chown -R app:app /app /data
 
 ENV DATA_DIR=/data \
+    AUTHENTIK_ONLY=1 \
     CHROME_BINARY=/usr/bin/chromium \
     NOVNC_DIR=/usr/share/novnc \
     HOME=/home/app \

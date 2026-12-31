@@ -27,6 +27,7 @@ def make_settings(tmp_path: Path) -> Settings:
     return Settings(
         data_dir=tmp_path,
         app_password="tajne-haslo",
+        authentik_only=False,
         public_url="http://testserver",
         cookie_secure="0",
         telegram_bot_token="",
@@ -125,6 +126,18 @@ def test_websocket_requires_cookie(tmp_path: Path):
                 raise AssertionError("should have been closed")
             except WebSocketDisconnect as exc:
                 assert exc.code == 4401
+
+
+def test_authentik_only_requires_forward_auth_header(tmp_path: Path):
+    settings = make_settings(tmp_path)
+    settings.authentik_only = True
+    app = create_app(settings)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/", follow_redirects=False).status_code == 303
+        assert client.get("/api/status").status_code == 401
+        assert client.get("/", headers={"X-Authentik-Username": "mateusz"}).status_code == 200
+        assert client.get("/api/status", headers={"X-Authentik-Username": "mateusz"}).status_code == 200
 
 
 def test_telegram_commands(tmp_path: Path):

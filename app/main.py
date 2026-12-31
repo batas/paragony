@@ -12,14 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .auth import (
-    COOKIE_NAME,
-    make_session_cookie,
-    magic_url,
-    password_matches,
-    verify_magic_token,
-    verify_session_cookie,
-)
+from .auth import COOKIE_NAME, make_session_cookie, magic_url, password_matches, verify_magic_token, verify_session_cookie
 from .config import Settings
 from .manager import LoginBusy, SessionManager
 from .providers.biedronka import BiedronkaProvider
@@ -77,6 +70,8 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
     app.state.bot = bot
 
     def is_authed(request: Request) -> bool:
+        if settings.authentik_only:
+            return bool(request.headers.get("x-authentik-username"))
         return verify_session_cookie(settings.secret_key, request.cookies.get(COOKIE_NAME))
 
     def set_auth_cookie(response: Response, request: Request) -> None:
@@ -112,6 +107,8 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
 
     @app.get("/login")
     async def login_page() -> FileResponse:
+        if settings.authentik_only:
+            return RedirectResponse("/", status_code=303)
         return FileResponse(
             settings.static_dir / "login.html",
             headers={"Cache-Control": "no-store"},
@@ -119,6 +116,8 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
 
     @app.post("/login")
     async def login_submit(request: Request):
+        if settings.authentik_only:
+            return RedirectResponse("/", status_code=303)
         if not settings.app_password:
             return RedirectResponse("/login?error=2", status_code=303)
         body = (await request.body()).decode("utf-8", errors="replace")
@@ -132,12 +131,16 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
 
     @app.post("/logout")
     async def logout_panel(request: Request):
+        if settings.authentik_only:
+            return RedirectResponse("/", status_code=303)
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(COOKIE_NAME, path="/")
         return response
 
     @app.get("/auth/telegram")
     async def telegram_magic_login(request: Request, token: str = ""):
+        if settings.authentik_only:
+            return RedirectResponse("/", status_code=303)
         chat_id = verify_magic_token(settings.secret_key, token)
         if chat_id is None:
             return _error_page("Link nieprawidłowy", "Link logowania wygasł lub jest nieprawidłowy.")
@@ -195,7 +198,12 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
     @app.websocket("/ws/vnc")
     async def ws_vnc(websocket: WebSocket) -> None:
         token = websocket.cookies.get(COOKIE_NAME)
-        if not verify_session_cookie(settings.secret_key, token):
+        authenticated = (
+            bool(websocket.headers.get("x-authentik-username"))
+            if settings.authentik_only
+            else verify_session_cookie(settings.secret_key, token)
+        )
+        if not authenticated:
             await websocket.accept()
             await websocket.close(code=4401)
             return
