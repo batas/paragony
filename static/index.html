@@ -33,17 +33,36 @@
         </div>
         <button id="cancel-login" class="btn danger" type="button">Anuluj logowanie</button>
       </div>
-      <p id="login-hint" class="hint"></p>
-      <div class="vnc-shell">
-        <iframe id="vnc-frame" title="Przeglądarka logowania" allow="clipboard-read; clipboard-write"></iframe>
+      <form id="login-form" class="login-form hidden" autocomplete="off" novalidate>
+        <div id="login-fields" class="login-fields"></div>
+        <p id="login-error" class="provider-error hidden"></p>
+        <div class="actions">
+          <button id="login-submit" class="btn primary" type="submit">Dalej</button>
+        </div>
+      </form>
+      <div id="login-working" class="login-working hidden" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Sprawdzam dane…</span>
       </div>
-      <p class="muted small">To zdalna przeglądarka uruchomiona na serwerze. <a id="vnc-new" target="_blank" rel="noopener">Otwórz w nowej karcie</a></p>
+      <p id="login-hint" class="hint hidden"></p>
+      <div id="vnc-box" class="vnc-box hidden">
+        <div class="vnc-head">
+          <span class="muted small">Zdalna przeglądarka (tylko gdy automat nie da rady)</span>
+          <a id="vnc-new" class="small" target="_blank" rel="noopener" href="/novnc/vnc.html?autoconnect=true&resize=scale&path=ws/vnc">Otwórz w nowej karcie</a>
+        </div>
+        <div class="vnc-shell">
+          <iframe id="vnc-frame" title="Przeglądarka logowania" allow="clipboard-read; clipboard-write"></iframe>
+        </div>
+      </div>
+      <div>
+        <button id="toggle-vnc" class="btn ghost small" type="button">Pokaż okno przeglądarki (awaryjnie)</button>
+      </div>
     </section>
 
     <section class="card info">
       <h2>Jak to działa</h2>
-      <p>Panel służy wyłącznie do logowania i utrzymywania sesji. Tokeny są odświeżane automatycznie w tle, a hasła i kody SMS nie są nigdzie zapisywane.</p>
-      <p>Przeglądarka logowania działa tylko podczas aktywnego logowania i jest dostępna wyłącznie po zalogowaniu do tego panelu.</p>
+      <p>Wpisz dane logowania w formularzu — przeglądarka na serwerze wypełnia nimi prawdziwą stronę sklepu. Tokeny są odświeżane automatycznie w tle, a hasła i kody SMS nie są nigdzie zapisywane.</p>
+      <p>Okno VNC jest tylko awaryjnym podglądem, gdy sklep poprosi o captchę lub dodatkowy krok.</p>
       <p id="telegram-info" class="muted small"></p>
     </section>
   </main>

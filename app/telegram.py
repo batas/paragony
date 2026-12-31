@@ -176,9 +176,9 @@ class TelegramBot:
             await self._send(
                 chat_id,
                 f"▶️ Logowanie do {state['title']} uruchomione.\n"
-                f"Otwórz panel z przeglądarką (link ważny 15 minut):\n{link}\n\n"
-                "Zaloguj się w oknie przeglądarki na stronie — kod SMS lub reCAPTCHA "
-                "wpisujesz bezpośrednio w tym oknie.",
+                f"Otwórz panel (link ważny 15 minut):\n{link}\n\n"
+                "Wpisz numer/e-mail, hasło i kod SMS w formularzu. "
+                "Jeśli sklep poprosi o weryfikację, panel pokaże okno przeglądarki.",
             )
             return
         if command in {"/wyloguj", "/logout"}:

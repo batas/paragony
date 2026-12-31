@@ -200,6 +200,38 @@ a:hover { text-decoration: underline; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; }
 .card-head h2 { margin: 0; font-size: 1.08rem; }
 .card-head p { margin: 0.25rem 0 0; }
+.login-form { display: grid; gap: 0.85rem; }
+.login-fields { display: grid; gap: 0.75rem; }
+.login-fields .field input {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.login-fields .field input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent; }
+.login-working {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  animation: spin 0.8s linear infinite;
+  flex: 0 0 auto;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .hint {
   margin: 0;
   padding: 0.65rem 0.8rem;
@@ -208,6 +240,8 @@ a:hover { text-decoration: underline; }
   border-radius: 10px;
   font-size: 0.88rem;
 }
+.vnc-box { display: grid; gap: 0.5rem; }
+.vnc-head { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .vnc-shell {
   width: 100%;
   height: min(68vh, 720px);

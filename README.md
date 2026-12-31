@@ -2,7 +2,8 @@
 
 Lekki, prywatny serwis do **logowania i utrzymywania sesji** aplikacji Lidl Plus oraz Moja Biedronka. Nie jest to klon aplikacji ani sklep z paragonami — zbiera wyłącznie tokeny OAuth i odświeża je w tle. Pobieranie paragonów (JSON/PDF) można podpiąć pod zapisane sesje w kolejnym kroku.
 
-- logowanie przez prawdziwą przeglądarkę (Chromium + Xvfb + x11vnc + noVNC) w panelu WWW — przechodzi przez reCAPTCHA / Cloudflare i SMS,
+- logowanie przez formularz w panelu WWW (e-mail/telefon, hasło, kod SMS) — backend wypełnia prawdziwą stronę w Chromium,
+- awaryjny podgląd przeglądarki przez noVNC, gdy sklep pokaże captchę lub dodatkowy krok,
 - tokeny w SQLite (`/data`), automatyczne odświeżanie i weryfikacja sesji,
 - panel WWW chroniony przez Authentik (tryb produkcyjny),
 - bot Telegram: `/status`, `/login lidl|biedronka`, `/sprawdz`, `/wyloguj`, `/anuluj` oraz powiadomienia o wygaśnięciu sesji,
@@ -24,7 +25,7 @@ Panel: `http://localhost:8000` (hasło z `APP_PASSWORD`).
 | `APP_PASSWORD` | — | tylko tryb lokalny; produkcyjnie panel korzysta z Authentik |
 | `AUTHENTIK_ONLY` | `0` | gdy `1`, dostęp wymaga nagłówka `X-Authentik-Username` z forward_auth |
 | `APP_SECRET` | losowany w `/data/secret.key` | klucz do podpisywania ciasteczek i magic-linków |
-| `PUBLIC_URL` | `https://paragony.mysabat.eu` | zewnętrzny adres panelu (do linków z Telegrama) |
+| `PUBLIC_URL` | `https://paragony.home.sabat.biz` | adres panelu (do linków z Telegrama) |
 | `COOKIE_SECURE` | `auto` | `auto` wykrywa HTTPS po `X-Forwarded-Proto`; wymuś `1`/`0` jeśli trzeba |
 | `DATA_DIR` | `/data` | katalog na SQLite, klucz i profile tymczasowe |
 | `TELEGRAM_BOT_TOKEN` | — | token bota z @BotFather (opcjonalny) |

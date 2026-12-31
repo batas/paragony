@@ -8,19 +8,44 @@
     error: "błąd — ponawiam",
     none: "brak sesji",
   };
-  const HINTS = {
-    lidl:
-      "Zaloguj się w oknie przeglądarki poniżej (telefon/hasło lub kod z SMS). " +
-      "Jeśli pojawi się ekran zgody na regulamin — zaakceptuj. Sesja zapisze się sama po przekierowaniu.",
-    biedronka:
-      "Wpisz numer telefonu i kod SMS w oknie przeglądarki poniżej. " +
-      "Jeśli pojawi się weryfikacja Cloudflare — przejdź ją. Sesja zapisze się sama po przekierowaniu.",
+  const FIELD_DEFS = {
+    identifier: {
+      label: "E-mail lub numer telefonu",
+      type: "text",
+      placeholder: "np. 600 700 800 lub e-mail",
+      autocomplete: "username",
+      inputmode: "text",
+    },
+    phone: {
+      label: "Numer telefonu",
+      type: "tel",
+      placeholder: "np. 600 700 800",
+      autocomplete: "tel",
+      inputmode: "tel",
+    },
+    password: {
+      label: "Hasło",
+      type: "password",
+      placeholder: "Hasło do konta",
+      autocomplete: "current-password",
+    },
+    code: {
+      label: "Kod z SMS",
+      type: "text",
+      placeholder: "np. 123456",
+      autocomplete: "one-time-code",
+      inputmode: "numeric",
+    },
   };
 
   const state = {
     data: null,
     busy: null,
     vncProvider: null,
+    vncMode: "auto",
+    formKey: null,
+    remember: {},
+    loginStartedAt: null,
     finishedSeen: null,
     initialLoaded: false,
     pollTimer: null,
@@ -121,33 +146,105 @@
     container.innerHTML = providers.map(providerCard).join("");
   }
 
+  function fieldHtml(name) {
+    const def = FIELD_DEFS[name] || { label: name, type: "text", placeholder: "", autocomplete: "off" };
+    const remember = name === "password" || name === "code" ? "" : state.remember[name] || "";
+    const attrs = [
+      'id="login-field-' + escapeHtml(name) + '"',
+      'name="' + escapeHtml(name) + '"',
+      'type="' + escapeHtml(def.type || "text") + '"',
+      'placeholder="' + escapeHtml(def.placeholder || "") + '"',
+      'autocomplete="' + escapeHtml(def.autocomplete || "off") + '"',
+    ];
+    if (def.inputmode) attrs.push('inputmode="' + escapeHtml(def.inputmode) + '"');
+    if (name === "code") attrs.push('maxlength="8"');
+    attrs.push('value="' + escapeHtml(remember) + '"');
+    attrs.push("required");
+    return (
+      '<div class="field">' +
+      '<label for="login-field-' + escapeHtml(name) + '">' + escapeHtml(def.label) + "</label>" +
+      "<input " + attrs.join(" ") + ">" +
+      "</div>"
+    );
+  }
+
   function renderLogin() {
     const login = state.data && state.data.login;
     const panel = document.getElementById("login-panel");
     const frame = document.getElementById("vnc-frame");
     const newTab = document.getElementById("vnc-new");
     const cancelButton = document.getElementById("cancel-login");
+    const form = document.getElementById("login-form");
+    const fieldsBox = document.getElementById("login-fields");
+    const errorBox = document.getElementById("login-error");
+    const working = document.getElementById("login-working");
+    const hint = document.getElementById("login-hint");
+    const vncBox = document.getElementById("vnc-box");
+    const toggleVnc = document.getElementById("toggle-vnc");
 
     if (login && login.status === "running") {
       panel.classList.remove("hidden");
+      if (state.loginStartedAt !== login.started_at) {
+        state.loginStartedAt = login.started_at;
+        state.formKey = null;
+        state.remember = {};
+        state.vncMode = "auto";
+      }
       document.getElementById("login-title").textContent = "Logowanie — " + login.title;
       document.getElementById("login-status").textContent = login.message || "";
-      document.getElementById("login-hint").textContent = HINTS[login.provider] || "";
       cancelButton.disabled = Boolean(state.busy);
       cancelButton.textContent = state.busy === "cancel" ? "Anuluję…" : "Anuluj logowanie";
-      if (state.vncProvider !== login.provider) {
-        state.vncProvider = login.provider;
-        frame.src = "about:blank";
-        const providerNow = login.provider;
-        setTimeout(function () {
-          if (state.vncProvider === providerNow) {
-            frame.src = VNC_URL;
-          }
-        }, 100);
+
+      const fields = Array.isArray(login.fields) ? login.fields : [];
+      const showForm = fields.length > 0;
+      form.classList.toggle("hidden", !showForm);
+      if (showForm) {
+        const key = login.started_at + "|" + login.step + "|" + fields.join(",");
+        if (state.formKey !== key) {
+          state.formKey = key;
+          fieldsBox.innerHTML = fields.map(fieldHtml).join("");
+          const firstInput = fieldsBox.querySelector("input");
+          if (firstInput) firstInput.focus();
+        }
+      } else {
+        state.formKey = null;
       }
-      newTab.href = VNC_URL;
+      errorBox.textContent = login.error || "";
+      errorBox.classList.toggle("hidden", !login.error);
+      const showWorking = login.step === "starting" || login.step === "working";
+      working.classList.toggle("hidden", !showWorking);
+
+      const isManual = Boolean(login.manual || login.step === "manual");
+      hint.classList.toggle("hidden", !isManual);
+      hint.textContent = isManual
+        ? "Dokończ logowanie w oknie przeglądarki poniżej — sesja zapisze się automatycznie po przekierowaniu."
+        : "";
+
+      const showVnc = state.vncMode === "show" || (state.vncMode === "auto" && isManual);
+      vncBox.classList.toggle("hidden", !showVnc);
+      toggleVnc.textContent = showVnc ? "Ukryj okno przeglądarki" : "Pokaż okno przeglądarki (awaryjnie)";
+      if (showVnc) {
+        if (state.vncProvider !== login.provider) {
+          state.vncProvider = login.provider;
+          frame.src = "about:blank";
+          const providerNow = login.provider;
+          setTimeout(function () {
+            if (state.vncProvider === providerNow && state.data && state.data.login &&
+                (state.vncMode === "show" || (state.vncMode === "auto" && (state.data.login.manual || state.data.login.step === "manual")))) {
+              frame.src = VNC_URL;
+            }
+          }, 100);
+        }
+        newTab.href = VNC_URL;
+      } else if (state.vncProvider !== null) {
+        state.vncProvider = null;
+        frame.src = "about:blank";
+      }
     } else {
       panel.classList.add("hidden");
+      state.formKey = null;
+      state.loginStartedAt = null;
+      state.vncMode = "auto";
       if (state.vncProvider !== null) {
         state.vncProvider = null;
         frame.src = "about:blank";
@@ -188,12 +285,14 @@
     state.initialLoaded = true;
   }
 
-  async function api(url, method) {
-    const response = await fetch(url, {
-      method: method || "POST",
+  async function api(url, body) {
+    const options = {
+      method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-    });
+    };
+    if (body !== undefined) options.body = JSON.stringify(body);
+    const response = await fetch(url, options);
     if (response.status === 401) {
       window.location.href = "/login";
       throw new Error("unauthorized");
@@ -227,7 +326,7 @@
       const data = await response.json();
       applyData(data);
       const running = data.login && data.login.status === "running";
-      schedulePoll(running ? 2000 : 5000);
+      schedulePoll(running ? 1500 : 5000);
     } catch (e) {
       schedulePoll(5000);
     }
@@ -273,6 +372,48 @@
     }
   }
 
+  async function submitLogin(event) {
+    event.preventDefault();
+    if (state.busy) return;
+    const login = state.data && state.data.login;
+    if (!login || login.status !== "running") return;
+    const fields = Array.isArray(login.fields) ? login.fields : [];
+    if (!fields.length) return;
+    const payload = {};
+    for (const name of fields) {
+      const input = document.getElementById("login-field-" + name);
+      const value = input ? input.value : "";
+      payload[name] = value;
+      if (name !== "password" && name !== "code") state.remember[name] = value;
+    }
+    state.busy = "login-input";
+    const button = document.getElementById("login-submit");
+    button.disabled = true;
+    button.textContent = "Sprawdzam…";
+    for (const name of ["password", "code"]) {
+      const sensitive = document.getElementById("login-field-" + name);
+      if (sensitive) sensitive.value = "";
+    }
+    try {
+      const result = await api("/api/" + encodeURIComponent(login.provider) + "/login/input", payload);
+      if (!result.data || !result.data.ok) {
+        showToast((result.data && result.data.error) || "Nie udało się wysłać danych.", "error");
+      }
+    } catch (e) {
+      if (e && e.message !== "unauthorized") {
+        showToast("Błąd połączenia z serwerem.", "error");
+      }
+    } finally {
+      state.busy = null;
+      const btn = document.getElementById("login-submit");
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Dalej";
+      }
+      await refreshStatus();
+    }
+  }
+
   async function cancelLogin() {
     if (state.busy) return;
     state.busy = "cancel";
@@ -287,6 +428,15 @@
     }
   }
 
+  function toggleVnc() {
+    const login = state.data && state.data.login;
+    if (!login || login.status !== "running") return;
+    const isManual = Boolean(login.manual || login.step === "manual");
+    const visible = state.vncMode === "show" || (state.vncMode === "auto" && isManual);
+    state.vncMode = visible ? "hide" : "show";
+    renderLogin();
+  }
+
   function init() {
     document.getElementById("providers").addEventListener("click", function (event) {
       const button = event.target.closest("button[data-action]");
@@ -294,6 +444,8 @@
       handleAction(button.dataset.action, button.dataset.provider);
     });
     document.getElementById("cancel-login").addEventListener("click", cancelLogin);
+    document.getElementById("toggle-vnc").addEventListener("click", toggleVnc);
+    document.getElementById("login-form").addEventListener("submit", submitLogin);
     refreshStatus();
   }
 

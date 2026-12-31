@@ -203,3 +203,34 @@ def test_telegram_commands(tmp_path: Path):
         assert len(sent) == total + 1
 
     asyncio.run(run())
+
+
+def test_login_input_validation_and_queue(tmp_path: Path):
+    import asyncio
+
+    import pytest
+
+    from app.manager import LoginInputError, SessionManager
+
+    settings = make_settings(tmp_path)
+    store = Store(tmp_path / "db.sqlite3")
+    manager = SessionManager(settings, store, [LidlProvider(settings.country), BiedronkaProvider()])
+    manager.login = {
+        "provider": "lidl",
+        "status": "running",
+        "step": "identifier",
+        "fields": ["identifier"],
+    }
+    manager._login_queue = asyncio.Queue()
+
+    async def run():
+        state = await manager.submit_login_input("lidl", {"identifier": "  jan@example.com  "})
+        assert state["step"] == "working"
+        assert state["fields"] == []
+        assert await manager._login_queue.get() == {"identifier": "jan@example.com"}
+        with pytest.raises(LoginInputError):
+            await manager.submit_login_input("lidl", {"identifier": "again@example.com"})
+        with pytest.raises(LoginInputError):
+            await manager.submit_login_input("biedronka", {"phone": "600700800"})
+
+    asyncio.run(run())

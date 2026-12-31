@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .auth import COOKIE_NAME, make_session_cookie, magic_url, password_matches, verify_magic_token, verify_session_cookie
 from .config import Settings
-from .manager import LoginBusy, SessionManager
+from .manager import LoginBusy, LoginInputError, SessionManager
 from .providers.biedronka import BiedronkaProvider
 from .providers.lidl import LidlProvider
 from .store import Store
@@ -175,6 +175,19 @@ def create_app(settings_obj: Settings | None = None) -> FastAPI:
         try:
             state = await manager.start_login(key)
         except LoginBusy as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
+        return {"ok": True, "login": state}
+
+    @app.post("/api/{provider}/login/input")
+    async def api_login_input(provider: str, request: Request):
+        key = provider_or_404(provider)
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse({"ok": False, "error": "Nieprawidłowe dane."}, status_code=400)
+        try:
+            state = await manager.submit_login_input(key, payload)
+        except LoginInputError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
         return {"ok": True, "login": state}
 

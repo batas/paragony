@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from .config import Settings
+from .browser_flow import LoginCancelled, LoginTimeout, NeedManual, biedronka_flow, lidl_flow
 from .providers.base import AuthError, LoginRequest, Provider, ProviderError
 from .store import Session, Store
 
@@ -31,6 +32,10 @@ class LoginBusy(Exception):
         super().__init__(f"Trwa już logowanie do {provider_title}.")
 
 
+class LoginInputError(Exception):
+    pass
+
+
 class SessionManager:
     def __init__(self, settings: Settings, store: Store, providers: list[Provider]) -> None:
         self.settings = settings
@@ -41,6 +46,7 @@ class SessionManager:
         self._login_lock = asyncio.Lock()
         self._login_task: asyncio.Task | None = None
         self._login_cancel = asyncio.Event()
+        self._login_queue: asyncio.Queue | None = None
         self.login: dict | None = None
         self._refresh_task: asyncio.Task | None = None
         self._closing = False
@@ -159,11 +165,17 @@ class SessionManager:
                 "title": provider.title,
                 "status": "running",
                 "message": "Przeglądarka otwiera stronę logowania…",
+                "step": "starting",
+                "fields": [],
+                "error": None,
+                "manual": False,
                 "started_at": time.time(),
                 "finished_at": None,
             }
+            queue: asyncio.Queue = asyncio.Queue()
+            self._login_queue = queue
             self._login_task = asyncio.create_task(
-                self._run_login(provider, request, cancel_event),
+                self._run_login(provider, request, cancel_event, queue),
                 name=f"login-{provider.key}",
             )
             return dict(self.login)
@@ -174,18 +186,64 @@ class SessionManager:
             return True
         return False
 
-    def _finish_login(self, status: str, message: str) -> None:
+    async def submit_login_input(self, key: str, payload: dict) -> dict:
+        if not self.login or self.login.get("status") != "running" or self.login.get("provider") != key:
+            raise LoginInputError("Brak aktywnego logowania dla tego sklepu.")
+        step = self.login.get("step")
+        if step in {"starting", "working", "manual", "finished"} or self._login_queue is None:
+            raise LoginInputError("Trwa przetwarzanie — poczekaj chwilę.")
+        if not isinstance(payload, dict):
+            raise LoginInputError("Nieprawidłowe dane.")
+        cleaned: dict[str, str] = {}
+        for field in self.login.get("fields") or []:
+            value = payload.get(field)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                raise LoginInputError("Nieprawidłowe dane.")
+            if field != "password":
+                value = value.strip()
+            if len(value) > 256:
+                raise LoginInputError("Pole jest za długie.")
+            cleaned[field] = value
+        if not cleaned:
+            raise LoginInputError("Wpisz wymagane dane.")
+        self._login_queue.put_nowait(cleaned)
+        self._set_login(step="working", message="Sprawdzam dane…", fields=[], error=None, manual=False)
+        return dict(self.login)
+
+    def _set_login(self, **updates) -> None:
         if self.login is not None:
-            self.login.update(
-                {
-                    "status": status,
-                    "message": message,
-                    "finished_at": time.time(),
-                }
-            )
+            self.login.update(updates)
+
+    def _finish_login(self, status: str, message: str) -> None:
+        self._set_login(
+            status=status,
+            message=message,
+            finished_at=time.time(),
+            step="finished",
+            fields=[],
+            error=None,
+            manual=False,
+        )
+
+    async def _wait_manual(self, captured: dict, cancel_event: asyncio.Event, deadline: float, message: str) -> None:
+        self._set_login(step="manual", message=message, fields=[], error=None, manual=True)
+        loop = asyncio.get_running_loop()
+        while loop.time() < deadline:
+            if captured.get("code"):
+                return
+            if cancel_event.is_set():
+                raise LoginCancelled()
+            await asyncio.sleep(0.25)
+        raise LoginTimeout()
 
     async def _run_login(
-        self, provider: Provider, request: LoginRequest, cancel_event: asyncio.Event
+        self,
+        provider: Provider,
+        request: LoginRequest,
+        cancel_event: asyncio.Event,
+        queue: asyncio.Queue,
     ) -> None:
         settings = self.settings
         loop = asyncio.get_running_loop()
@@ -273,24 +331,73 @@ class SessionManager:
                     attach_page(page)
                     context.on("page", attach_page)
 
+                    deadline = loop.time() + settings.login_timeout
+
+                    async def ask(step: str, message: str, fields: list[str], error: str | None = None):
+                        self._set_login(step=step, message=message, fields=fields, error=error, manual=False)
+                        while True:
+                            if captured["code"]:
+                                return None
+                            if cancel_event.is_set():
+                                raise LoginCancelled()
+                            if loop.time() > deadline:
+                                raise LoginTimeout()
+                            try:
+                                payload = await asyncio.wait_for(queue.get(), timeout=0.25)
+                            except asyncio.TimeoutError:
+                                continue
+                            self._set_login(step="working", message="Sprawdzam dane…", fields=[], error=None, manual=False)
+                            return payload
+
+                    async def monitor() -> None:
+                        while True:
+                            for open_page in context.pages:
+                                handle_url(open_page.url, "poll")
+                            try:
+                                for line in callback_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                                    handle_url(line.strip(), "xdg-open")
+                            except FileNotFoundError:
+                                pass
+                            await asyncio.sleep(0.25)
+
                     logger.info("Login %s: opening browser", provider.key)
                     try:
                         await page.goto(request.url, wait_until="domcontentloaded", timeout=45000)
                     except Exception as exc:
                         logger.warning("Login %s: initial navigation warning: %s", provider.key, exc)
 
-                    deadline = loop.time() + settings.login_timeout
-                    while loop.time() < deadline:
-                        if captured["code"] or cancel_event.is_set():
-                            break
-                        for open_page in context.pages:
-                            handle_url(open_page.url, "poll")
+                    monitor_task = asyncio.create_task(monitor())
+                    flow = lidl_flow if provider.key == "lidl" else biedronka_flow
+                    manual_message: str | None = None
+                    try:
                         try:
-                            for line in callback_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                                handle_url(line.strip(), "xdg-open")
-                        except FileNotFoundError:
+                            await flow(
+                                page,
+                                ask,
+                                is_done=lambda: bool(captured["code"]),
+                                is_cancelled=cancel_event.is_set,
+                                deadline=deadline,
+                            )
+                        except LoginCancelled:
                             pass
-                        await asyncio.sleep(0.2)
+                        except LoginTimeout:
+                            pass
+                        except NeedManual as exc:
+                            manual_message = str(exc)
+                        except Exception:
+                            logger.exception("Login %s automation failed; falling back to VNC", provider.key)
+                            manual_message = (
+                                "Automat nie rozpoznał strony logowania — dokończ logowanie "
+                                "w oknie przeglądarki (VNC)."
+                            )
+                        if manual_message and not captured["code"] and not cancel_event.is_set() and loop.time() < deadline:
+                            try:
+                                await self._wait_manual(captured, cancel_event, deadline, manual_message)
+                            except (LoginCancelled, LoginTimeout):
+                                pass
+                    finally:
+                        monitor_task.cancel()
+                        await asyncio.gather(monitor_task, return_exceptions=True)
                 finally:
                     try:
                         await context.close()

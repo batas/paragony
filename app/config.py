@@ -23,7 +23,7 @@ class Settings:
         default_factory=lambda: os.getenv("COOKIE_SECURE", "auto").strip().lower()
     )
     public_url: str = field(
-        default_factory=lambda: os.getenv("PUBLIC_URL", "https://paragony.mysabat.eu").rstrip("/")
+        default_factory=lambda: os.getenv("PUBLIC_URL", "https://paragony.home.sabat.biz").rstrip("/")
     )
     telegram_bot_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", "").strip())
     telegram_allowed_chat_ids: tuple[str, ...] = field(
