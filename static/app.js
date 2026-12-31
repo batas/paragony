@@ -116,8 +116,12 @@
         : null;
     const receiptCount = receipt ? receipt.count : 0;
     const receiptPending = receipt ? receipt.pending_delivery : 0;
+    const webhookConfigured = Boolean(
+      state.data && state.data.receipts && state.data.receipts.webhook_configured
+    );
     const receiptSummary =
-      String(receiptCount) + " szt." + (receiptPending ? " · " + receiptPending + " do n8n" : "");
+      String(receiptCount) + " szt." +
+      (receiptPending && webhookConfigured ? " · " + receiptPending + " do n8n" : "");
     const receiptError =
       receipt && receipt.last_error
         ? '<p class="provider-error">Paragony: ' + escapeHtml(receipt.last_error) + "</p>"

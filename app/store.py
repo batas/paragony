@@ -251,6 +251,36 @@ class Store:
             ).fetchone()
         return self._row_to_receipt(row) if row else None
 
+    def update_receipt_payload(
+        self,
+        provider: str,
+        receipt_id: str,
+        payload: dict,
+        *,
+        receipt_date: str | None = None,
+        total: float | None = None,
+        currency: str | None = None,
+    ) -> None:
+        with self._db(write=True) as conn:
+            conn.execute(
+                """
+                UPDATE receipts
+                SET payload_json = ?,
+                    receipt_date = COALESCE(?, receipt_date),
+                    total = COALESCE(?, total),
+                    currency = COALESCE(?, currency)
+                WHERE provider = ? AND receipt_id = ?
+                """,
+                (
+                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                    receipt_date,
+                    total,
+                    currency,
+                    provider,
+                    receipt_id,
+                ),
+            )
+
     def list_receipts(
         self, provider: str | None = None, limit: int = 100, offset: int = 0
     ) -> list[ReceiptRow]:

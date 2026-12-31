@@ -262,7 +262,7 @@ def _extract_biedronka_lines(payload: Any) -> list[dict]:
         return []
     if not isinstance(payload, dict):
         return []
-    for key in ("lines", "receiptLines"):
+    for key in ("lines", "receiptLines", "body"):
         value = payload.get(key)
         if isinstance(value, list):
             return [x for x in value if isinstance(x, dict)]
@@ -316,7 +316,7 @@ def normalize_biedronka_receipt(
         if isinstance(discount, dict):
             value = abs(_grosze(discount.get("value")) or 0.0)
             entry = {
-                "description": _clean_text(discount.get("name")) or "Rabat",
+                "description": _clean_text(discount.get("name")) or "Promocja",
                 "amount": round(value, 2),
                 "is_percent": bool(discount.get("isPercent")),
             }
@@ -325,12 +325,13 @@ def normalize_biedronka_receipt(
                 current_item["discounts"].append(entry)
                 current_item["discount"] = round(current_item["discount"] + value, 2)
             continue
-        payment = line.get("paymentLine")
+        payment = line.get("paymentLine") or line.get("payment")
         if isinstance(payment, dict):
             payments.append(
                 {
                     "type": _clean_text(payment.get("type")) or "unknown",
-                    "amount": _grosze(payment.get("value")),
+                    "name": _clean_text(payment.get("name")),
+                    "amount": _grosze(payment.get("value") if payment.get("value") is not None else payment.get("amount")),
                 }
             )
             continue
@@ -432,8 +433,38 @@ class ReceiptService:
 
     async def start(self) -> None:
         self._webhook_http = httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=10.0))
+        self._repair_biedronka_receipts()
         if self.settings.receipt_sync_enabled:
             self._scheduler_task = asyncio.create_task(self._scheduler_loop(), name="receipt-sync")
+
+    def _repair_biedronka_receipts(self) -> None:
+        """Re-normalize older e-receipt payloads after parser improvements."""
+        try:
+            rows = self.store.list_receipts(provider="biedronka", limit=10000)
+            for row in rows:
+                payload = row.payload or {}
+                if payload.get("source") != "biedronka_e_receipt" or payload.get("items_count"):
+                    continue
+                if row.raw is None:
+                    continue
+                summary = {
+                    "id": row.receipt_id,
+                    "date": row.receipt_date,
+                    "total_price": row.total,
+                }
+                normalized = normalize_biedronka_receipt(summary, row.raw, source="biedronka_e_receipt")
+                if normalized.get("items_count"):
+                    self.store.update_receipt_payload(
+                        "biedronka",
+                        row.receipt_id,
+                        normalized,
+                        receipt_date=_clean_text(normalized.get("date")),
+                        total=_to_float(normalized.get("total")),
+                        currency=_clean_text(normalized.get("currency")),
+                    )
+                    logger.info("Re-normalized Biedronka receipt %s", row.receipt_id)
+        except Exception:
+            logger.exception("Biedronka receipt repair failed")
 
     async def stop(self) -> None:
         self._closing = True
@@ -479,7 +510,7 @@ class ReceiptService:
         lines = ["Paragony:"]
         for key, item in data["providers"].items():
             line = f"• {item['title']}: {item['count']} zapisanych"
-            if item.get("pending_delivery"):
+            if item.get("pending_delivery") and data["webhook_configured"]:
                 line += f", {item['pending_delivery']} do wysłania"
             lines.append(line)
             if item.get("last_error"):

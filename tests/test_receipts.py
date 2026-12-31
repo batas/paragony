@@ -196,3 +196,34 @@ def test_sync_backfill_and_defaults(tmp_path: Path):
     assert second["ok"] is True
     assert second["new"] == 0
     assert provider.details_calls == 2
+
+
+def test_normalize_biedronka_app_e_receipt_body_format():
+    tx = {
+        "id": "2612301888153251",
+        "date": "2026-12-30T18:09:18Z",
+        "store_name": "ul. Warszawska 291, 05-082 Stare Babice",
+        "receipt_num": "1888",
+        "total_price": 85.56,
+        "is_e_receipt_available": True,
+    }
+    payload = {
+        "body": [
+            {"sellLine": {"name": "SamochHotWheels1PK       A", "vatId": "A", "price": 799, "total": 1598, "quantity": "2", "isStorno": False}},
+            {"discountLine": {"base": 1598, "value": 802, "isDiscount": True, "isPercent": False, "vatId": "A"}},
+            {"sellLine": {"name": "SerekAlmetJogurt150g     C", "vatId": "C", "price": 649, "total": 1947, "quantity": "3", "isStorno": False}},
+            {"discountLine": {"base": 1947, "value": 974, "isDiscount": True, "isPercent": False, "vatId": "C"}},
+            {"discountSummary": {"discounts": 1776}},
+            {"sumInCurrency": {"fiscalTotal": 2733, "totalWithPacks": 2733, "currency": "PLN"}},
+            {"payment": {"type": "2", "amount": 2733, "name": "DEBIT MASTERCARD", "currency": "PLN"}},
+        ],
+        "header": [{"headerData": {"date": "2026-12-30T18:09:17.000Z"}}],
+        "sign": "x",
+    }
+    receipt = normalize_biedronka_receipt(tx, payload)
+    assert receipt["items_count"] == 2
+    assert receipt["total"] == 27.33
+    assert receipt["discount_total"] == 17.76
+    assert receipt["items"][0]["total_paid"] == 7.96
+    assert receipt["items"][1]["total_paid"] == 9.73
+    assert receipt["payments"][0]["name"] == "DEBIT MASTERCARD"
