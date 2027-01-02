@@ -103,6 +103,25 @@ class TelegramBot:
             return False
 
     async def notify(self, text: str) -> None:
+        if self.settings.gateway_url and self.settings.gateway_api_key:
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+                    response = await client.post(
+                        f"{self.settings.gateway_url}/api/send",
+                        headers={"Authorization": f"Bearer {self.settings.gateway_api_key}"},
+                        json={
+                            "bot": self.settings.gateway_bot,
+                            "title": "Paragony",
+                            "message": text,
+                        },
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    if data.get("ok"):
+                        return
+                    raise RuntimeError(f"gateway error: {data}")
+            except Exception as exc:
+                logger.warning("Gateway notify failed, falling back to direct Telegram: %s", exc)
         if not self.enabled or not self.allowed:
             return
         for chat_id in sorted(self.allowed):

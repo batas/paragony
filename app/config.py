@@ -65,6 +65,15 @@ class Settings:
     n8n_webhook_secret: str = field(
         default_factory=lambda: os.getenv("N8N_WEBHOOK_SECRET", "").strip()
     )
+    gateway_url: str = field(
+        default_factory=lambda: os.getenv("GATEWAY_URL", "").strip().rstrip("/")
+    )
+    gateway_api_key: str = field(
+        default_factory=lambda: os.getenv("GATEWAY_API_KEY", "").strip()
+    )
+    gateway_bot: str = field(
+        default_factory=lambda: os.getenv("GATEWAY_BOT", "paragony").strip()
+    )
     country: str = field(default_factory=lambda: os.getenv("COUNTRY", "PL").upper())
     secret_key: str = ""
 
